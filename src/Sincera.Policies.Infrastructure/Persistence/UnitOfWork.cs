@@ -1,7 +1,10 @@
 using MediatR;
+using Microsoft.EntityFrameworkCore;
 using Sincera.Policies.Application.Abstractions;
 using Sincera.Policies.Application.Common;
 using Sincera.Policies.Domain.Common;
+using Sincera.Policies.Domain.Exceptions;
+using Sincera.Policies.Domain.Policies;
 
 namespace Sincera.Policies.Infrastructure.Persistence;
 
@@ -26,7 +29,18 @@ public sealed class UnitOfWork : IUnitOfWork
 
         var events = aggregates.SelectMany(a => a.DomainEvents).ToList();
 
-        var changes = await _db.SaveChangesAsync(cancellationToken);
+        int changes;
+        try
+        {
+            changes = await _db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex)
+        {
+            var conflict = ex.Entries.FirstOrDefault();
+            var entity = conflict?.Entity.GetType().Name ?? "Entity";
+            var id = conflict?.Entity is Policy p ? p.Id.Value : "<unknown>";
+            throw new ConcurrentUpdateException(entity, id);
+        }
 
         foreach (var ev in events)
         {

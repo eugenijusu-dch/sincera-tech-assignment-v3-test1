@@ -41,6 +41,9 @@ public sealed class CancelPolicyCommandHandler : IRequestHandler<CancelPolicyCom
         var policy = await _policies.GetByIdAsync(request.PolicyId, cancellationToken)
             ?? throw new DomainException("policy.not_found", $"Policy {request.PolicyId} was not found.");
 
+        // Pre-check status so a non-active policy surfaces as 409 (InvalidPolicyTransitionException).
+        // Without it, CancellationPolicy.ComputeProratedRefund below would fire first and throw
+        // DomainException("policy.not_active"), which the middleware maps to 400.
         if (policy.Status != PolicyStatus.Active)
             throw new InvalidPolicyTransitionException(policy.Status, PolicyStatus.Cancelled);
 

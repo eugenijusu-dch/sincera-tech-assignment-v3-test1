@@ -23,7 +23,7 @@ public sealed class PolicyConfiguration : IEntityTypeConfiguration<Policy>
 
         builder.HasIndex(p => p.CustomerId);
 
-        builder.Property(p => p.Status).HasConversion<int>();
+        builder.Property(p => p.Status).HasConversion<int>().IsConcurrencyToken();
         builder.Property(p => p.EffectiveDate);
         builder.Property(p => p.ExpiryDate);
         builder.Property(p => p.AnnualPremium).HasPrecision(18, 2);

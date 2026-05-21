@@ -57,6 +57,21 @@ public class CancelPolicyHandlerTests
     }
 
     [Fact]
+    public async Task Bubbles_ConcurrentUpdateException_when_save_detects_conflict()
+    {
+        var policy = ActivePolicy();
+        _policies.Setup(r => r.GetByIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
+        _claims.Setup(r => r.GetByPolicyIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
+        _uow.Setup(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()))
+            .ThrowsAsync(new ConcurrentUpdateException("Policy", policy.Id.Value));
+
+        await Assert.ThrowsAsync<ConcurrentUpdateException>(
+            () => NewHandler().Handle(
+                new CancelPolicyCommand(policy.Id, CancellationDate, "reason"),
+                CancellationToken.None));
+    }
+
+    [Fact]
     public async Task Throws_InvalidPolicyTransitionException_when_policy_is_not_active()
     {
         var policy = Policy.Rehydrate(

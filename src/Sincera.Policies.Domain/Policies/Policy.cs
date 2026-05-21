@@ -64,6 +64,10 @@ public sealed class Policy : Entity<PolicyId>
         if (Status != PolicyStatus.Active)
             throw new InvalidPolicyTransitionException(Status, PolicyStatus.Cancelled);
         if (clock is null) throw new ArgumentNullException(nameof(clock));
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new DomainException("policy.invalid_reason", "Cancellation reason is required.");
+        if (refund < 0)
+            throw new DomainException("policy.invalid_refund", "Refund cannot be negative.");
 
         Status = PolicyStatus.Cancelled;
         CancellationRefund = refund;

@@ -8,7 +8,5 @@ public sealed class CancelPolicyCommandValidator : AbstractValidator<CancelPolic
     {
         RuleFor(x => x.PolicyId.Value).NotEmpty().WithMessage("PolicyId is required.");
         RuleFor(x => x.Reason).NotEmpty().WithMessage("Reason is required.");
-        RuleFor(x => x.EffectiveCancellationDate)
-            .NotEqual(default(DateOnly)).WithMessage("EffectiveCancellationDate is required.");
     }
 }

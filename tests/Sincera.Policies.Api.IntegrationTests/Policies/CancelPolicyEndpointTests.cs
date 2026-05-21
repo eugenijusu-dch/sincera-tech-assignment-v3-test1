@@ -35,7 +35,9 @@ public class CancelPolicyEndpointTests : IClassFixture<ApiFactory>
         var body = await response.Content.ReadFromJsonAsync<CancelPolicyResponse>();
         Assert.NotNull(body);
         Assert.Equal("P-1", body!.PolicyId);
-        Assert.True(body.RefundAmount >= 0);
+        Assert.Equal(new DateOnly(2026, 7, 1), body.EffectiveCancellationDate);
+        // 365 * 183/364 (unused days 2026-07-01..2026-12-31) - 35 admin fee, banker's rounding → 149
+        Assert.Equal(149m, body.RefundAmount);
         _factory.UnitOfWork.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
     }
 

@@ -64,6 +64,31 @@ public class PolicyCancelTests
         Assert.Equal(PolicyStatus.Cancelled, ex.ToStatus);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void Cancel_throws_when_reason_is_null_or_whitespace(string? reason)
+    {
+        var policy = ActivePolicy();
+
+        var ex = Assert.Throws<DomainException>(
+            () => policy.Cancel(Today, reason!, 100m, Clock));
+
+        Assert.Equal("policy.invalid_reason", ex.Code);
+    }
+
+    [Fact]
+    public void Cancel_throws_when_refund_is_negative()
+    {
+        var policy = ActivePolicy();
+
+        var ex = Assert.Throws<DomainException>(
+            () => policy.Cancel(Today, "reason", -1m, Clock));
+
+        Assert.Equal("policy.invalid_refund", ex.Code);
+    }
+
     private static Policy ActivePolicy() =>
         Policy.Rehydrate(
             id: new PolicyId("P-T"),

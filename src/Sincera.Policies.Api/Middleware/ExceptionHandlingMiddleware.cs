@@ -30,6 +30,11 @@ public sealed class ExceptionHandlingMiddleware
             await WriteProblemAsync(context, StatusCodes.Status409Conflict, "Invalid policy transition",
                 ex.Code, ex.Message);
         }
+        catch (ConcurrentUpdateException ex)
+        {
+            await WriteProblemAsync(context, StatusCodes.Status409Conflict, "Concurrent update",
+                ex.Code, ex.Message);
+        }
         catch (DomainException ex)
         {
             var status = ex.Code.EndsWith(".not_found", StringComparison.Ordinal)
