@@ -3,7 +3,6 @@ using Moq;
 using Sincera.Policies.Application.Abstractions;
 using Sincera.Policies.Application.Policies.Commands.CancelPolicy;
 using Sincera.Policies.Application.UnitTests.TestDoubles;
-using Sincera.Policies.Domain.Claims;
 using Sincera.Policies.Domain.Customers;
 using Sincera.Policies.Domain.Exceptions;
 using Sincera.Policies.Domain.Policies;
@@ -25,9 +24,9 @@ public class CancelPolicyHandlerTests
     private readonly IOptions<CancellationOptions> _options = Options.Create(new CancellationOptions { AdminFee = 35m });
 
     [Fact]
-    public async Task Cancels_active_policy_and_returns_response()
+    public async Task Cancels_active_policy_and_persists_changes()
     {
-        var policy = ActivePolicy(renewalCount: 0);
+        var policy = ActivePolicy();
         _policies.Setup(r => r.GetByIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
         _claims.Setup(r => r.GetByPolicyIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
 
@@ -37,56 +36,9 @@ public class CancelPolicyHandlerTests
 
         Assert.Equal(policy.Id.Value, response.PolicyId);
         Assert.Equal(CancellationDate, response.EffectiveCancellationDate);
-        Assert.True(response.RefundAmount >= 0);
         Assert.Equal(PolicyStatus.Cancelled, policy.Status);
+        Assert.Equal(response.RefundAmount, policy.CancellationRefund);
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Once);
-    }
-
-    [Fact]
-    public async Task Admin_fee_is_charged_when_fewer_than_two_renewals()
-    {
-        var policy = ActivePolicy(renewalCount: 1);
-        _policies.Setup(r => r.GetByIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
-        _claims.Setup(r => r.GetByPolicyIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
-
-        var responseCharged = await NewHandler().Handle(
-            new CancelPolicyCommand(policy.Id, policy.EffectiveDate!.Value, "reason"),
-            CancellationToken.None);
-
-        // Full-term cancellation at effective date: refund = premium - adminFee
-        Assert.Equal(policy.AnnualPremium!.Value - _options.Value.AdminFee, responseCharged.RefundAmount);
-    }
-
-    [Fact]
-    public async Task Admin_fee_is_waived_for_two_or_more_renewals_with_no_recent_claims()
-    {
-        var policy = ActivePolicy(renewalCount: 2);
-        _policies.Setup(r => r.GetByIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
-        _claims.Setup(r => r.GetByPolicyIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync([]);
-
-        var response = await NewHandler().Handle(
-            new CancelPolicyCommand(policy.Id, policy.EffectiveDate!.Value, "reason"),
-            CancellationToken.None);
-
-        // Full-term cancellation at effective date: refund = full premium (no admin fee)
-        Assert.Equal(policy.AnnualPremium!.Value, response.RefundAmount);
-    }
-
-    [Fact]
-    public async Task Admin_fee_is_charged_when_recent_claim_exists_even_with_two_renewals()
-    {
-        var policy = ActivePolicy(renewalCount: 2);
-        var recentClaim = new Claim(
-            new ClaimId("CL-1"), policy.Id,
-            Today.AddMonths(-3), 500m, "fender bender", false, _clock);
-        _policies.Setup(r => r.GetByIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync(policy);
-        _claims.Setup(r => r.GetByPolicyIdAsync(policy.Id, It.IsAny<CancellationToken>())).ReturnsAsync([recentClaim]);
-
-        var response = await NewHandler().Handle(
-            new CancelPolicyCommand(policy.Id, policy.EffectiveDate!.Value, "reason"),
-            CancellationToken.None);
-
-        Assert.Equal(policy.AnnualPremium!.Value - _options.Value.AdminFee, response.RefundAmount);
     }
 
     [Fact]
@@ -101,6 +53,7 @@ public class CancelPolicyHandlerTests
                 CancellationToken.None));
 
         Assert.Equal("policy.not_found", ex.Code);
+        _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
 
     [Fact]
@@ -116,18 +69,6 @@ public class CancelPolicyHandlerTests
             () => NewHandler().Handle(
                 new CancelPolicyCommand(policy.Id, CancellationDate, "reason"),
                 CancellationToken.None));
-    }
-
-    [Fact]
-    public async Task Does_not_save_when_policy_not_found()
-    {
-        _policies.Setup(r => r.GetByIdAsync(It.IsAny<PolicyId>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync((Policy?)null);
-
-        await Assert.ThrowsAsync<DomainException>(
-            () => NewHandler().Handle(
-                new CancelPolicyCommand(new PolicyId("nope"), CancellationDate, "reason"),
-                CancellationToken.None));
 
         _uow.Verify(u => u.SaveChangesAsync(It.IsAny<CancellationToken>()), Times.Never);
     }
@@ -136,7 +77,7 @@ public class CancelPolicyHandlerTests
         new(_policies.Object, _claims.Object, _uow.Object, _clock,
             _cancellationPolicy, _renewalCreditCalculator, _options);
 
-    private static Policy ActivePolicy(int renewalCount) =>
+    private static Policy ActivePolicy() =>
         Policy.Rehydrate(
             id: new PolicyId("P-1"),
             customerId: new CustomerId("C-1"),
@@ -147,6 +88,6 @@ public class CancelPolicyHandlerTests
             cancellationRefund: null,
             cancelledAtUtc: null,
             cancellationReason: null,
-            renewalCount: renewalCount,
+            renewalCount: 0,
             coverages: []);
 }

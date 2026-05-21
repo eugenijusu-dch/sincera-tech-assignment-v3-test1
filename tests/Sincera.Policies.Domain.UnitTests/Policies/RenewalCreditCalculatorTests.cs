@@ -53,43 +53,32 @@ public class RenewalCreditCalculatorTests
         Assert.Equal(3 * 25m, credit);
     }
 
-    [Fact]
-    public void ComputeRefundEligibility_waives_fee_for_loyal_claim_free_customer()
+    [Theory]
+    // (renewalCount, recentClaimCount, expectedWaive) — "recent" = within last 12 months
+    [InlineData(0, 0, false)] // no renewals, no claims → denied (below threshold)
+    [InlineData(1, 0, false)] // 1 renewal, no claims → denied (below threshold)
+    [InlineData(2, 0, true)]  // 2 renewals (at threshold), no claims → waived
+    [InlineData(3, 0, true)]  // above threshold, no claims → waived
+    [InlineData(5, 0, true)]  // many renewals, no claims → waived
+    [InlineData(2, 1, false)] // at threshold but one recent claim → denied
+    [InlineData(3, 1, false)] // above threshold, single recent claim → denied
+    [InlineData(5, 3, false)] // many renewals, multiple recent claims → denied
+    [InlineData(1, 1, false)] // both conditions fail → denied
+    public void ComputeRefundEligibility_by_renewals_and_recent_claim_count(
+        int renewalCount, int recentClaimCount, bool expectedWaive)
     {
         var calc = new RenewalCreditCalculator();
-        var policy = SeededPolicy(renewalCount: 3);
         var clock = new FixedClock(new DateOnly(2026, 5, 20));
+        var policy = SeededPolicy(renewalCount: renewalCount);
+        var claims = Enumerable.Range(0, recentClaimCount)
+            .Select(i => new Claim(
+                new ClaimId($"C-{i}"), PolicyId, clock.Today.AddMonths(-3), 1_000m,
+                "recent claim", false, clock))
+            .ToList();
 
-        var eligibility = calc.ComputeRefundEligibility(policy, [], clock);
+        var eligibility = calc.ComputeRefundEligibility(policy, claims, clock);
 
-        Assert.True(eligibility.WaiveAdminFee);
-    }
-
-    [Fact]
-    public void ComputeRefundEligibility_denies_when_renewals_insufficient()
-    {
-        var calc = new RenewalCreditCalculator();
-        var policy = SeededPolicy(renewalCount: 1);
-        var clock = new FixedClock(new DateOnly(2026, 5, 20));
-
-        var eligibility = calc.ComputeRefundEligibility(policy, [], clock);
-
-        Assert.False(eligibility.WaiveAdminFee);
-    }
-
-    [Fact]
-    public void ComputeRefundEligibility_denies_when_recent_claim_exists()
-    {
-        var calc = new RenewalCreditCalculator();
-        var policy = SeededPolicy(renewalCount: 3);
-        var clock = new FixedClock(new DateOnly(2026, 5, 20));
-        var recentClaim = new Claim(
-            new ClaimId("C-r"), PolicyId, clock.Today.AddMonths(-3), 1_500m,
-            "recent", false, clock);
-
-        var eligibility = calc.ComputeRefundEligibility(policy, [recentClaim], clock);
-
-        Assert.False(eligibility.WaiveAdminFee);
+        Assert.Equal(expectedWaive, eligibility.WaiveAdminFee);
     }
 
     private static Policy SeededPolicy(int renewalCount)
