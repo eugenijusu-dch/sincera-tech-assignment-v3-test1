@@ -24,6 +24,7 @@ public static class DependencyInjection
         services.AddValidatorsFromAssembly(assembly, includeInternalTypes: true);
 
         services.AddSingleton<CancellationPolicy>();
+        services.AddSingleton<RenewalCreditCalculator>();
         services.AddSingleton<PolicyMapper>();
 
         return services;
